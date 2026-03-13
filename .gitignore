@@ -1,0 +1,27 @@
+# Build
+target/
+*.class
+
+# Python
+__pycache__/
+*.pyc
+embedding-service/venv/
+embedding-service/__pycache__/
+
+# Data files — too large for git
+*.db
+*.db-shm
+*.db-wal
+faiss.index
+faiss_mapping.json
+embedding-service/faiss.index
+embedding-service/faiss_mapping.json
+
+# Ollama models (stored in ~/.ollama, not here)
+*.gguf
+*.bin
+
+# IDE
+.idea/
+*.iml
+.DS_Store
