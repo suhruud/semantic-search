@@ -6,16 +6,20 @@ import com.semanticsearch.model.Chunk;
 import com.semanticsearch.store.MetadataStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -25,9 +29,12 @@ public class SearchController {
 
     private static final Logger log = LoggerFactory.getLogger(SearchController.class);
 
+    private static final Set<String> ALLOWED_EXTENSIONS = Set.of(".txt", ".md");
+
     private final EmbeddingClient embeddingClient;
     private final MetadataStore metadataStore;
     private final SearchMetrics metrics;
+    private final Path docsDir;
 
     private final ExecutorService sseExecutor = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "sse-worker");
@@ -37,10 +44,12 @@ public class SearchController {
 
     public SearchController(EmbeddingClient embeddingClient,
                             MetadataStore metadataStore,
-                            SearchMetrics metrics) {
+                            SearchMetrics metrics,
+                            @Value("${app.docs-dir:./docs}") String docsDir) {
         this.embeddingClient = embeddingClient;
         this.metadataStore   = metadataStore;
         this.metrics         = metrics;
+        this.docsDir         = Path.of(docsDir);
     }
 
     // ── POST /api/search ──────────────────────────────────────────────────────
@@ -137,6 +146,27 @@ public class SearchController {
         } catch (Exception e) {
             return Map.of("status", "degraded", "error", e.getMessage());
         }
+    }
+
+    // ── POST /api/upload ──────────────────────────────────────────────────────
+
+    @PostMapping("/upload")
+    public Map<String, Object> upload(@RequestParam("file") MultipartFile file) throws Exception {
+        String originalName = file.getOriginalFilename();
+        if (originalName == null || originalName.isBlank())
+            throw new IllegalArgumentException("Missing filename");
+
+        String lower = originalName.toLowerCase();
+        boolean allowed = ALLOWED_EXTENSIONS.stream().anyMatch(lower::endsWith);
+        if (!allowed)
+            throw new IllegalArgumentException("Unsupported file type. Allowed: .txt, .md");
+
+        Files.createDirectories(docsDir);
+        Path dest = docsDir.resolve(originalName);
+        file.transferTo(dest);
+        // FileWatcher picks up the new file automatically — no need to call pipeline directly
+        log.info("Uploaded: {} — queued for indexing via FileWatcher", originalName);
+        return Map.of("filename", originalName, "status", "indexed");
     }
 
     record SearchRequest(String query, int topK) {}

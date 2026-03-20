@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Semantic Search</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:         #020408;
+      --surface:    rgba(8, 16, 32, 0.8);
+      --glass:      rgba(0, 200, 255, 0.04);
+      --border:     rgba(0, 200, 255, 0.12);
+      --border-hot: rgba(0, 200, 255, 0.45);
+      --cyan:       #00c8ff;
+      --cyan-dim:   rgba(0, 200, 255, 0.6);
+      --purple:     #8b5cf6;
+      --green:      #00ff88;
+      --yellow:     #fbbf24;
+      --red:        #ff4466;
+      --text:       #e0f0ff;
+      --muted:      rgba(160, 200, 230, 0.5);
+      --glow:       0 0 20px rgba(0, 200, 255, 0.25);
+      --glow-hot:   0 0 30px rgba(0, 200, 255, 0.5), 0 0 60px rgba(0, 200, 255, 0.2);
+    }
+
+    /* ── Canvas bg ── */
+    #bg-canvas {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', -apple-system, sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── Scanline overlay ── */
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0, 0, 0, 0.03) 2px,
+        rgba(0, 0, 0, 0.03) 4px
+      );
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    /* ── Header ── */
+    header {
+      position: relative;
+      z-index: 10;
+      padding: 20px 36px;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(2, 4, 8, 0.7);
+      backdrop-filter: blur(20px);
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .logo-icon {
+      width: 32px;
+      height: 32px;
+      border: 1.5px solid var(--cyan);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: var(--glow);
+      position: relative;
+      overflow: hidden;
+    }
+    .logo-icon::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(135deg, rgba(0,200,255,0.15), transparent);
+    }
+    .logo-icon svg { position: relative; z-index: 1; }
+
+    header h1 {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--cyan);
+      text-shadow: var(--glow);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    #stats-badge {
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--glass);
+      border: 1px solid var(--border);
+      padding: 4px 12px;
+      border-radius: 20px;
+      font-family: 'JetBrains Mono', monospace;
+      letter-spacing: 0.03em;
+    }
+
+    .header-right {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+      animation: pulse-dot 2s ease-in-out infinite;
+    }
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    /* ── Layout ── */
+    main {
+      position: relative;
+      z-index: 10;
+      max-width: 820px;
+      margin: 48px auto;
+      padding: 0 24px;
+    }
+
+    /* ── Tabs ── */
+    .tabs {
+      display: flex;
+      gap: 4px;
+      margin-bottom: 28px;
+      background: var(--glass);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 4px;
+      backdrop-filter: blur(10px);
+    }
+
+    .tab {
+      flex: 1;
+      padding: 10px 20px;
+      border: none;
+      background: none;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 500;
+      font-family: 'Inter', sans-serif;
+      cursor: pointer;
+      border-radius: 9px;
+      transition: all 0.2s;
+      letter-spacing: 0.03em;
+      position: relative;
+      overflow: hidden;
+    }
+    .tab::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(135deg, rgba(0,200,255,0.1), rgba(139,92,246,0.1));
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+    .tab.active {
+      color: var(--cyan);
+      background: rgba(0, 200, 255, 0.08);
+      box-shadow: inset 0 0 0 1px rgba(0, 200, 255, 0.25), var(--glow);
+      text-shadow: 0 0 12px rgba(0, 200, 255, 0.6);
+    }
+    .tab.active::before { opacity: 1; }
+    .tab:not(.active):hover { color: var(--text); }
+    .tab:not(.active):hover::before { opacity: 0.5; }
+
+    .panel { display: none; }
+    .panel.active { display: block; animation: fadeIn 0.2s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+    /* ── Input row ── */
+    .input-row { display: flex; gap: 10px; margin-bottom: 24px; }
+
+    .input-wrap {
+      flex: 1;
+      position: relative;
+    }
+    .input-wrap::before {
+      content: '';
+      position: absolute;
+      inset: -1px;
+      border-radius: 13px;
+      background: linear-gradient(135deg, var(--cyan), var(--purple));
+      opacity: 0;
+      transition: opacity 0.2s;
+      z-index: 0;
+    }
+    .input-wrap:focus-within::before { opacity: 0.4; }
+
+    input[type="text"] {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 13px 18px;
+      color: var(--text);
+      font-size: 14px;
+      font-family: 'Inter', sans-serif;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      backdrop-filter: blur(10px);
+    }
+    input[type="text"]::placeholder { color: var(--muted); }
+    input[type="text"]:focus {
+      border-color: var(--border-hot);
+      box-shadow: var(--glow), inset 0 0 0 1px rgba(0, 200, 255, 0.1);
+    }
+
+    button.primary {
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(135deg, rgba(0, 200, 255, 0.15), rgba(139, 92, 246, 0.15));
+      border: 1px solid var(--border-hot);
+      border-radius: 12px;
+      padding: 13px 24px;
+      color: var(--cyan);
+      font-size: 13px;
+      font-weight: 600;
+      font-family: 'JetBrains Mono', monospace;
+      letter-spacing: 0.05em;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.2s;
+      box-shadow: var(--glow);
+      text-transform: uppercase;
+    }
+    button.primary::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(135deg, rgba(0,200,255,0.25), rgba(139,92,246,0.25));
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+    button.primary:hover { box-shadow: var(--glow-hot); border-color: var(--cyan); }
+    button.primary:hover::before { opacity: 1; }
+    button.primary:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
+
+    /* ── Result cards ── */
+    .result-card {
+      position: relative;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 20px;
+      margin-bottom: 12px;
+      backdrop-filter: blur(10px);
+      transition: border-color 0.2s, box-shadow 0.2s;
+      overflow: hidden;
+    }
+    .result-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+    .result-card:hover { border-color: rgba(0,200,255,0.3); box-shadow: var(--glow); }
+    .result-card:hover::before { opacity: 0.6; }
+
+    .result-meta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+
+    .result-index {
+      font-size: 10px;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 6px;
+      min-width: 26px;
+      text-align: center;
+    }
+
+    .result-file {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--cyan);
+      font-family: 'JetBrains Mono', monospace;
+      text-shadow: 0 0 10px rgba(0, 200, 255, 0.4);
+      letter-spacing: 0.02em;
+    }
+
+    .score-wrap { flex: 1; display: flex; align-items: center; gap: 10px; }
+    .score-track {
+      flex: 1;
+      height: 3px;
+      background: rgba(255,255,255,0.05);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .score-fill {
+      height: 100%;
+      border-radius: 2px;
+      box-shadow: 0 0 6px currentColor;
+      transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .score-label {
+      font-size: 11px;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--muted);
+      min-width: 34px;
+      text-align: right;
+    }
+    .result-text {
+      font-size: 13px;
+      line-height: 1.7;
+      color: rgba(180, 215, 240, 0.7);
+      display: -webkit-box;
+      -webkit-line-clamp: 4;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .query-time {
+      font-size: 11px;
+      color: var(--muted);
+      font-family: 'JetBrains Mono', monospace;
+      margin-bottom: 14px;
+      letter-spacing: 0.03em;
+    }
+
+    /* ── Answer box ── */
+    .answer-wrap {
+      position: relative;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 24px;
+      min-height: 120px;
+      font-size: 14px;
+      line-height: 1.85;
+      white-space: pre-wrap;
+      color: var(--text);
+      margin-bottom: 14px;
+      backdrop-filter: blur(10px);
+      overflow: hidden;
+    }
+    .answer-wrap::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--cyan), var(--purple), transparent);
+    }
+    .answer-label {
+      font-size: 10px;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--muted);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      margin-bottom: 10px;
+    }
+
+    .cursor {
+      display: inline-block;
+      width: 2px;
+      height: 1em;
+      background: var(--cyan);
+      box-shadow: 0 0 8px var(--cyan);
+      vertical-align: text-bottom;
+      margin-left: 2px;
+      animation: blink 0.8s step-end infinite;
+    }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    /* ── Sources ── */
+    .sources-label {
+      font-size: 10px;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--muted);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    .sources { display: flex; flex-wrap: wrap; gap: 6px; }
+    .source-chip {
+      font-size: 11px;
+      font-family: 'JetBrains Mono', monospace;
+      background: rgba(0, 200, 255, 0.05);
+      border: 1px solid rgba(0, 200, 255, 0.2);
+      border-radius: 6px;
+      padding: 4px 12px;
+      color: var(--cyan-dim);
+      transition: all 0.2s;
+    }
+    .source-chip:hover {
+      background: rgba(0, 200, 255, 0.1);
+      border-color: var(--border-hot);
+      box-shadow: var(--glow);
+    }
+
+    /* ── Upload tab ── */
+    .upload-zone {
+      position: relative;
+      border: 2px dashed var(--border);
+      border-radius: 16px;
+      padding: 48px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s;
+      background: var(--glass);
+      backdrop-filter: blur(10px);
+      overflow: hidden;
+    }
+    .upload-zone::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(135deg, rgba(0,200,255,0.05), rgba(139,92,246,0.05));
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+    .upload-zone:hover, .upload-zone.drag-over {
+      border-color: var(--border-hot);
+      box-shadow: var(--glow-hot);
+    }
+    .upload-zone:hover::before, .upload-zone.drag-over::before { opacity: 1; }
+    .upload-zone.drag-over { border-style: solid; }
+
+    .upload-icon {
+      font-size: 36px;
+      margin-bottom: 12px;
+      display: block;
+      filter: drop-shadow(0 0 8px rgba(0,200,255,0.5));
+    }
+    .upload-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+    .upload-sub {
+      font-size: 12px;
+      color: var(--muted);
+      font-family: 'JetBrains Mono', monospace;
+    }
+    #file-input { display: none; }
+
+    .upload-list {
+      margin-top: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .upload-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+      backdrop-filter: blur(10px);
+      animation: fadeIn 0.2s ease;
+    }
+    .upload-item-name {
+      flex: 1;
+      font-size: 13px;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--cyan);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .upload-item-status {
+      font-size: 11px;
+      font-family: 'JetBrains Mono', monospace;
+      padding: 3px 10px;
+      border-radius: 20px;
+      white-space: nowrap;
+    }
+    .upload-item-status.indexing {
+      color: var(--yellow);
+      background: rgba(251,191,36,0.1);
+      border: 1px solid rgba(251,191,36,0.3);
+    }
+    .upload-item-status.done {
+      color: var(--green);
+      background: rgba(0,255,136,0.07);
+      border: 1px solid rgba(0,255,136,0.25);
+    }
+    .upload-item-status.error {
+      color: var(--red);
+      background: rgba(255,68,102,0.07);
+      border: 1px solid rgba(255,68,102,0.25);
+    }
+
+    /* ── Empty / loading ── */
+    .empty {
+      text-align: center;
+      color: var(--muted);
+      padding: 56px 0;
+      font-size: 13px;
+      font-family: 'JetBrains Mono', monospace;
+      letter-spacing: 0.03em;
+    }
+    .empty::before {
+      content: '// ';
+      opacity: 0.4;
+    }
+
+    /* ── Thinking animation ── */
+    .thinking {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      padding: 12px 0;
+    }
+    .thinking span {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--cyan);
+      box-shadow: 0 0 6px var(--cyan);
+      animation: think 1.2s ease-in-out infinite;
+    }
+    .thinking span:nth-child(2) { animation-delay: 0.2s; }
+    .thinking span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes think {
+      0%, 100% { opacity: 0.2; transform: scale(0.8); }
+      50% { opacity: 1; transform: scale(1.2); }
+    }
+
+    /* ── Stats loading shimmer ── */
+    @keyframes shimmer {
+      0% { background-position: -200% center; }
+      100% { background-position: 200% center; }
+    }
+  </style>
+</head>
+<body>
+
+<canvas id="bg-canvas"></canvas>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+        <circle cx="8" cy="8" r="2.5" fill="#00c8ff"/>
+        <circle cx="8" cy="8" r="5.5" stroke="#00c8ff" stroke-width="1" stroke-dasharray="2 2"/>
+        <circle cx="8" cy="2" r="1" fill="#8b5cf6"/>
+        <circle cx="14" cy="8" r="1" fill="#8b5cf6"/>
+        <circle cx="2" cy="8" r="1" fill="#8b5cf6"/>
+        <circle cx="8" cy="14" r="1" fill="#8b5cf6"/>
+      </svg>
+    </div>
+    <h1>Semantic Search</h1>
+  </div>
+  <span id="stats-badge">initializing…</span>
+  <div class="header-right">
+    <div class="status-dot"></div>
+  </div>
+</header>
+
+<main>
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('search')">&#x2315; Search</button>
+    <button class="tab" onclick="switchTab('ask')">&#x25C6; Ask AI</button>
+    <button class="tab" onclick="switchTab('upload')">&#x2912; Upload</button>
+  </div>
+
+  <!-- Search panel -->
+  <div id="panel-search" class="panel active">
+    <div class="input-row">
+      <div class="input-wrap">
+        <input type="text" id="search-input" placeholder="Search by meaning…"
+               onkeydown="if(event.key==='Enter') doSearch()">
+      </div>
+      <button class="primary" id="search-btn" onclick="doSearch()">Search</button>
+    </div>
+    <div id="search-results">
+      <div class="empty">query your indexed documents</div>
+    </div>
+  </div>
+
+  <!-- Upload panel -->
+  <div id="panel-upload" class="panel">
+    <div class="upload-zone" id="upload-zone" onclick="document.getElementById('file-input').click()"
+         ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event)">
+      <span class="upload-icon">&#x2B06;</span>
+      <div class="upload-title">Drop files here or click to browse</div>
+      <div class="upload-sub">Supports .txt &nbsp;·&nbsp; .md &nbsp;·&nbsp; up to 50 MB</div>
+      <input type="file" id="file-input" accept=".txt,.md" multiple onchange="onFileSelect(event)">
+    </div>
+    <div class="upload-list" id="upload-list"></div>
+  </div>
+
+  <!-- Ask AI panel -->
+  <div id="panel-ask" class="panel">
+    <div class="input-row">
+      <div class="input-wrap">
+        <input type="text" id="ask-input" placeholder="Ask a question about your documents…"
+               onkeydown="if(event.key==='Enter') doAsk()">
+      </div>
+      <button class="primary" id="ask-btn" onclick="doAsk()">Ask</button>
+    </div>
+    <div id="answer-box" class="answer-wrap" style="display:none">
+      <div class="answer-label">AI Response</div>
+      <div id="answer-content"></div>
+    </div>
+    <div id="sources-box"></div>
+  </div>
+</main>
+
+<script>
+  // ── Animated grid background ─────────────────────────────────────────────────
+  (function() {
+    const canvas = document.getElementById('bg-canvas');
+    const ctx = canvas.getContext('2d');
+    let W, H, dots = [], frame = 0;
+
+    function resize() {
+      W = canvas.width  = window.innerWidth;
+      H = canvas.height = window.innerHeight;
+    }
+
+    function initDots() {
+      dots = [];
+      const cols = Math.ceil(W / 60), rows = Math.ceil(H / 60);
+      for (let x = 0; x <= cols; x++) {
+        for (let y = 0; y <= rows; y++) {
+          dots.push({ x: x * 60, y: y * 60, o: Math.random() * 0.4 + 0.05, phase: Math.random() * Math.PI * 2 });
+        }
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+      frame += 0.008;
+
+      // Dots
+      dots.forEach(d => {
+        const pulse = d.o * (0.5 + 0.5 * Math.sin(frame + d.phase));
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, 1, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(0, 200, 255, ${pulse * 0.6})`;
+        ctx.fill();
+      });
+
+      // Moving horizontal scanline
+      const y = ((frame * 60) % (H + 100)) - 50;
+      const grad = ctx.createLinearGradient(0, y - 40, 0, y + 40);
+      grad.addColorStop(0, 'transparent');
+      grad.addColorStop(0.5, 'rgba(0, 200, 255, 0.03)');
+      grad.addColorStop(1, 'transparent');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, y - 40, W, 80);
+
+      requestAnimationFrame(draw);
+    }
+
+    window.addEventListener('resize', () => { resize(); initDots(); });
+    resize(); initDots(); draw();
+  })();
+
+  // ── Stats ────────────────────────────────────────────────────────────────────
+  async function loadStats() {
+    try {
+      const data = await fetch('/api/stats').then(r => r.json());
+      document.getElementById('stats-badge').textContent =
+        `${data.totalChunks ?? 0} chunks · ${data.totalVectors ?? 0} vectors · ${data.device ?? 'cpu'}`;
+    } catch {
+      document.getElementById('stats-badge').textContent = 'offline';
+    }
+  }
+
+  // ── Tabs ─────────────────────────────────────────────────────────────────────
+  function switchTab(name) {
+    document.querySelectorAll('.tab').forEach((t, i) =>
+      t.classList.toggle('active', ['search', 'ask', 'upload'][i] === name));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    document.getElementById('panel-' + name).classList.add('active');
+  }
+
+  // ── Search ───────────────────────────────────────────────────────────────────
+  async function doSearch() {
+    const query = document.getElementById('search-input').value.trim();
+    if (!query) return;
+
+    const btn = document.getElementById('search-btn');
+    const container = document.getElementById('search-results');
+    btn.disabled = true;
+    btn.textContent = '…';
+    container.innerHTML = '<div class="thinking"><span></span><span></span><span></span></div>';
+
+    try {
+      const res = await fetch('/api/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, topK: 5 })
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      renderResults(data.results, data.queryTimeMs);
+    } catch (e) {
+      container.innerHTML = `<div class="empty">error: ${esc(e.message)}</div>`;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Search';
+    }
+  }
+
+  function renderResults(results, queryTimeMs) {
+    const container = document.getElementById('search-results');
+    if (!results || results.length === 0) {
+      container.innerHTML = '<div class="empty">no results — try indexing some documents</div>';
+      return;
+    }
+    const timeHtml = `<div class="query-time">// ${results.length} result${results.length !== 1 ? 's' : ''} &nbsp;·&nbsp; ${queryTimeMs}ms</div>`;
+    const cards = results.map((r, i) => {
+      const score = typeof r.score === 'number' ? r.score : 0;
+      const pct = Math.round(score * 100);
+      const color = score > 0.75 ? 'var(--green)' : score > 0.5 ? 'var(--yellow)' : 'var(--red)';
+      const filename = (r.filePath || 'unknown').split('/').pop().split('\\').pop();
+      return `
+        <div class="result-card">
+          <div class="result-meta">
+            <span class="result-index">0${i + 1}</span>
+            <span class="result-file">${esc(filename)}</span>
+            <div class="score-wrap">
+              <div class="score-track">
+                <div class="score-fill" style="width:${pct}%;background:${color};color:${color}"></div>
+              </div>
+              <span class="score-label">${pct}%</span>
+            </div>
+          </div>
+          <div class="result-text">${esc(r.text || '')}</div>
+        </div>`;
+    }).join('');
+    container.innerHTML = timeHtml + cards;
+  }
+
+  // ── Ask AI ───────────────────────────────────────────────────────────────────
+  let activeEs = null;
+
+  function doAsk() {
+    const question = document.getElementById('ask-input').value.trim();
+    if (!question) return;
+
+    if (activeEs) { activeEs.close(); activeEs = null; }
+
+    const btn = document.getElementById('ask-btn');
+    const answerBox = document.getElementById('answer-box');
+    const answerContent = document.getElementById('answer-content');
+    const sourcesBox = document.getElementById('sources-box');
+
+    btn.disabled = true;
+    btn.textContent = '…';
+    answerBox.style.display = 'block';
+    answerContent.innerHTML = '<div class="thinking"><span></span><span></span><span></span></div>';
+    sourcesBox.innerHTML = '';
+
+    let answerText = '';
+    const es = new EventSource('/api/ask?question=' + encodeURIComponent(question));
+    activeEs = es;
+
+    es.onmessage = (e) => {
+      let event;
+      try { event = JSON.parse(e.data); } catch { return; }
+
+      if (event.type === 'token') {
+        answerText += event.text;
+        answerContent.innerHTML = esc(answerText) + '<span class="cursor"></span>';
+        answerBox.scrollTop = answerBox.scrollHeight;
+
+      } else if (event.type === 'done') {
+        answerContent.innerHTML = esc(answerText);
+        es.close();
+        btn.disabled = false;
+        btn.textContent = 'Ask';
+        if (event.sources && event.sources.length > 0) {
+          const files = [...new Set(event.sources.map(s => s.replace(/_\d+$/, '')))];
+          sourcesBox.innerHTML =
+            '<div class="sources-label">Sources</div>' +
+            '<div class="sources">' +
+            files.map(f => `<span class="source-chip">${esc(f)}</span>`).join('') +
+            '</div>';
+        }
+
+      } else if (event.type === 'error') {
+        answerContent.innerHTML = esc(answerText) + `<br><br><span style="color:var(--red)">[Error: ${esc(event.message || 'unknown')}]</span>`;
+        es.close();
+        btn.disabled = false;
+        btn.textContent = 'Ask';
+      }
+    };
+
+    es.onerror = () => {
+      if (es.readyState !== EventSource.CLOSED) es.close();
+      btn.disabled = false;
+      btn.textContent = 'Ask';
+    };
+  }
+
+  // ── Upload ───────────────────────────────────────────────────────────────────
+  function onDragOver(e) {
+    e.preventDefault();
+    document.getElementById('upload-zone').classList.add('drag-over');
+  }
+  function onDragLeave() {
+    document.getElementById('upload-zone').classList.remove('drag-over');
+  }
+  function onDrop(e) {
+    e.preventDefault();
+    document.getElementById('upload-zone').classList.remove('drag-over');
+    uploadFiles([...e.dataTransfer.files]);
+  }
+  function onFileSelect(e) {
+    uploadFiles([...e.target.files]);
+    e.target.value = '';
+  }
+
+  function uploadFiles(files) {
+    files.forEach(file => uploadOne(file));
+  }
+
+  function uploadOne(file) {
+    const list = document.getElementById('upload-list');
+    const id = 'upload-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+
+    const item = document.createElement('div');
+    item.className = 'upload-item';
+    item.id = id;
+    item.innerHTML = `
+      <span class="upload-item-name">${esc(file.name)}</span>
+      <span class="upload-item-status indexing">indexing…</span>`;
+    list.prepend(item);
+
+    const form = new FormData();
+    form.append('file', file);
+
+    fetch('/api/upload', { method: 'POST', body: form })
+      .then(r => r.json().then(data => ({ ok: r.ok, data })))
+      .then(({ ok, data }) => {
+        const statusEl = item.querySelector('.upload-item-status');
+        if (ok) {
+          statusEl.textContent = `indexed · ${data.totalChunks} chunks total`;
+          statusEl.className = 'upload-item-status done';
+          loadStats();
+        } else {
+          statusEl.textContent = data.message || 'error';
+          statusEl.className = 'upload-item-status error';
+        }
+      })
+      .catch(e => {
+        const statusEl = item.querySelector('.upload-item-status');
+        statusEl.textContent = e.message;
+        statusEl.className = 'upload-item-status error';
+      });
+  }
+
+  // ── Utilities ────────────────────────────────────────────────────────────────
+  function esc(str) {
+    return String(str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  loadStats();
+</script>
+</body>
+</html>

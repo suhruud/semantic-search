@@ -21,6 +21,9 @@ embedding-service/faiss_mapping.json
 *.gguf
 *.bin
 
+# Environment / secrets
+.env
+
 # IDE
 .idea/
 *.iml

@@ -3,30 +3,18 @@
 # Services:
 #   embedding-service  Python FastAPI — embeddings + FAISS + RAG (port 8000)
 #   search-api         Java Spring Boot — ingestion + REST API (port 8080)
-#   ollama             Local LLM server (port 11434)
 #
 # Usage:
+#   LLM_PROVIDER=groq       GROQ_API_KEY=gsk_...       docker-compose up --build
+#   LLM_PROVIDER=openai     OPENAI_API_KEY=sk-...      docker-compose up --build
+#   LLM_PROVIDER=anthropic  ANTHROPIC_API_KEY=sk-ant-... docker-compose up --build
+#
+#   # Search only (no /ask endpoint)
 #   docker-compose up --build
-#   curl -X POST http://localhost:8080/api/search \
-#     -H "Content-Type: application/json" \
-#     -d '{"query": "how does redis work", "topK": 5}'
+#
+# Copy .env.example to .env and fill in your API key, then docker-compose up --build
 
 services:
-
-  # ── Ollama (local LLM) ──────────────────────────────────────────────────────
-  ollama:
-    image: ollama/ollama:latest
-    container_name: ollama
-    ports:
-      - "11434:11434"
-    volumes:
-      - ollama_data:/root/.ollama   # persists downloaded models
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
 
   # ── Python embedding + RAG service ─────────────────────────────────────────
   embedding-service:
@@ -43,13 +31,17 @@ services:
       - DB_PATH=/app/shared/search.db
       - INDEX_PATH=/app/data/faiss.index
       - MAPPING_PATH=/app/data/faiss_mapping.json
-      - OLLAMA_HOST=http://ollama:11434
-    depends_on:
-      ollama:
-        condition: service_healthy
+      # LLM provider — set to ollama, openai, or anthropic (default: ollama)
+      - LLM_PROVIDER=${LLM_PROVIDER:-ollama}
+      - LLM_MODEL=${LLM_MODEL:-}
+      # API keys — set in .env file or export in shell (never commit real keys)
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - HF_TOKEN=${HF_TOKEN:-}
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -75,6 +67,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  ollama_data:
   faiss_data:
   shared_db:

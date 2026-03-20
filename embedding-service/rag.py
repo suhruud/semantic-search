@@ -6,7 +6,7 @@ Responsibilities:
   2. Embed the question and retrieve top-k chunks from FAISS
   3. Fetch full chunk text from SQLite via the metadata store
   4. Assemble a prompt with the retrieved context
-  5. Call Ollama (local LLM) and stream the response back
+  5. Stream the LLM response back (provider-agnostic via llm.py)
 
 Why streaming?
   LLM generation is slow (~10-30 tokens/sec). Streaming lets the user
@@ -18,35 +18,31 @@ Prompt design choices:
   - Tell it to say "I don't know" if the answer isn't in the context
   - This is the single biggest lever to reduce hallucinations in RAG
   - Include source chunk_ids so the user can verify where the answer came from
+
+LLM provider is configured via LLM_PROVIDER env var (ollama|openai|anthropic).
+See llm.py for details.
 """
 
 import sqlite3
 import time
 from typing import Generator
 
-import ollama
-
+from llm import get_llm_provider
 from vector_store import VectorStore
 
 
-# The model to use. llama3.2 is fast on Apple Silicon (~3B params, ~2GB RAM).
-# Alternatives: mistral, llama3.1, phi3 — all work the same way
-OLLAMA_MODEL = "llama3.2"
-
 # How many chunks to retrieve and inject into the prompt.
 # More chunks = more context = better answers, but also more tokens = slower.
-# 5 is a good balance for a local LLM with a ~4k context window.
+# 5 is a good balance for a ~4k context window.
 TOP_K_CHUNKS = 5
 
-PROMPT_TEMPLATE = """You are a helpful assistant that answers questions based ONLY on the provided context.
+# System prompt template — instructs the LLM to stay grounded in retrieved context.
+# {context} is replaced with the retrieved chunks before calling the LLM.
+SYSTEM_TEMPLATE = """You are a helpful assistant that answers questions based ONLY on the provided context.
 If the answer is not contained in the context, say "I don't have enough information in my documents to answer this question." — do not make up an answer.
 
 Context:
-{context}
-
-Question: {question}
-
-Answer:"""
+{context}"""
 
 
 class RAGService:
@@ -54,6 +50,7 @@ class RAGService:
     def __init__(self, vector_store: VectorStore, db_path: str):
         self.vector_store = vector_store
         self.db_path = db_path
+        self.llm = get_llm_provider()
 
     # -------------------------------------------------------------------------
     # Main entry point
@@ -116,30 +113,16 @@ class RAGService:
             context_parts.append(f"[{i}] (source: {chunk_id})\n{text}")
 
         context = "\n\n".join(context_parts)
-        prompt = PROMPT_TEMPLATE.format(context=context, question=question)
+        system_prompt = SYSTEM_TEMPLATE.format(context=context)
 
-        # ── Step 4: Stream from Ollama ────────────────────────────────────
-        # ollama.chat() with stream=True yields response chunks
+        # ── Step 4: Stream from LLM provider ─────────────────────────────
+        # self.llm is configured via LLM_PROVIDER env var (ollama|openai|anthropic)
         try:
-            stream = ollama.chat(
-                model=OLLAMA_MODEL,
-                messages=[{"role": "user", "content": prompt}],
-                stream=True,
-            )
+            for token in self.llm.stream_chat(system_prompt, question):
+                yield {"type": "token", "text": token}
 
-            for chunk in stream:
-                token = chunk["message"]["content"]
-                if token:
-                    yield {"type": "token", "text": token}
-
-        except ollama.ResponseError as e:
-            if "not found" in str(e).lower():
-                yield {
-                    "type": "token",
-                    "text": f"Model '{OLLAMA_MODEL}' not found. Run: ollama pull {OLLAMA_MODEL}"
-                }
-            else:
-                yield {"type": "token", "text": f"LLM error: {str(e)}"}
+        except Exception as e:
+            yield {"type": "token", "text": f"LLM error: {str(e)}"}
 
         total_ms = (time.time() - t0) * 1000
         yield {

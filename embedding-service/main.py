@@ -26,10 +26,12 @@ from rag import RAGService
 # Config
 # -------------------------------------------------------------------------
 
+import os
+
 MODEL_NAME    = "sentence-transformers/all-MiniLM-L6-v2"
-INDEX_PATH    = "./faiss.index"
-MAPPING_PATH  = "./faiss_mapping.json"
-DB_PATH       = "../search.db"   # SQLite created by Java — one level up
+INDEX_PATH    = os.getenv("INDEX_PATH", "./faiss.index")
+MAPPING_PATH  = os.getenv("MAPPING_PATH", "./faiss_mapping.json")
+DB_PATH       = os.getenv("DB_PATH", "../search.db")
 BATCH_SIZE    = 32
 MAX_EMBED_BATCH = 256
 
